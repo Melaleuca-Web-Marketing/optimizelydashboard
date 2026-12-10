@@ -36,7 +36,7 @@ Preparation creates a detached release, runs tests, and links to the shared path
 bash "$tools_dir/deploy-release.sh" activate /path/to/prepared-release --apply
 ```
 
-Activation briefly restarts only the dashboard. It checks loopback and HTTPS and waits for all campaign projects to have a recent snapshot with no reported sync error. A fresh existing snapshot can satisfy that check. If startup, HTTPS or sync fails, it attempts to restore the previous build and reports whether it could verify the restore. There is no routine Nginx reload or automatic PM2 save.
+Activation briefly restarts only the dashboard. It checks loopback and waits for all campaign projects to have a recent snapshot with no reported sync error. A fresh existing snapshot can satisfy that check. If startup or sync fails, it attempts to restore the previous build and verifies the restore on loopback. Activation does not make an HTTPS request from the server. Verify the public URL in your browser before saving PM2; if it fails after a successful activation, use the manual rollback below. There is no routine Nginx reload or automatic PM2 save.
 
 For a manual rollback:
 
@@ -44,7 +44,7 @@ For a manual rollback:
 bash "$tools_dir/deploy-release.sh" rollback /path/to/previous-release --apply
 ```
 
-Rollback validates that the app serves again even if Optimizely is unavailable. Releases share on-disk state; keep a tested backup and review compatibility before activating any future release that changes annotation format.
+Rollback validates that the app serves on loopback even if Optimizely is unavailable. Verify HTTPS separately from your browser. Releases share on-disk state; keep a tested backup and review compatibility before activating any future release that changes annotation format.
 
 ## Verify, persist, and monitor
 

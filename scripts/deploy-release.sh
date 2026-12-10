@@ -100,13 +100,13 @@ switch_to() {
   start_target "$target"
 }
 
-wait_http() {
+wait_loopback() {
   local target=$1 checker=$2 attempt record status cwd pid
   for attempt in {1..20}; do
     if record=$(pm2_record); then
       IFS=$'\t' read -r status cwd pid <<< "$record"
       if [[ "$status" == online && "$cwd" == "$target" && "$pid" =~ ^[1-9][0-9]*$ ]] &&
-         node "$checker" http "$loopback" && node "$checker" http "$public"; then return 0; fi
+         node "$checker" http "$loopback"; then return 0; fi
     fi
     sleep 1
   done
@@ -142,8 +142,8 @@ switch_release() {
     trap - EXIT
     trap '' INT TERM
     printf 'Switch failed. Restoring %s\n' "$previous" >&2
-    if switch_to "$previous" && wait_http "$previous" "$checker"; then
-      printf 'Previous release restored. PM2 dump was not changed.\n' >&2
+    if switch_to "$previous" && wait_loopback "$previous" "$checker"; then
+      printf 'Previous release restored and verified on loopback. PM2 dump was not changed.\n' >&2
     else
       printf 'Automatic restore could not be verified. Inspect pm2 logs %s and HTTPS now.\n' "$app" >&2
     fi
@@ -155,14 +155,14 @@ switch_release() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   switch_to "$target" || exit 1
-  wait_http "$target" "$checker" || exit 1
+  wait_loopback "$target" "$checker" || exit 1
   if [[ "$mode" == activate ]]; then
     wait_sync "$checker" || exit 1
-    wait_http "$target" "$checker" || exit 1
+    wait_loopback "$target" "$checker" || exit 1
   fi
   trap - EXIT INT TERM
-  printf 'Verified %s\nPrevious release: %s\n' "$public" "$previous"
-  printf 'Verify in the browser and check pm2-brand before saving the PM2 list.\n'
+  printf 'Verified dashboard on loopback.\nPrevious release: %s\n' "$previous"
+  printf 'Verify %s in your browser and check pm2-brand before saving the PM2 list.\n' "$public"
 }
 
 if [[ $# == 1 && "$1" == --help ]]; then usage; exit 0; fi
