@@ -21,7 +21,7 @@ function loadEnv(file) {
     process.env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
   }
 }
-loadEnv(path.join(__dirname, '.env')); loadEnv(path.join(__dirname, '..', '.env'));
+loadEnv(path.join(__dirname, '.env'));
 const allowedOrigin = publicOrigin(process.env.DASHBOARD_PUBLIC_URL);
 const projectId = process.env.DASHBOARD_PROJECT_ID || '5443948697616384';
 const number = (value, fallback, min, max) => { const n = Number(value || fallback); if (!Number.isFinite(n) || n < min || n > max) throw new Error('Invalid dashboard configuration'); return n; };
@@ -50,8 +50,10 @@ async function initializeWorkspace(workspace) {
   if (id === '5443948697616384') initial = JSON.parse(await fsp.readFile(path.join(__dirname, 'metadata.json'), 'utf8'));
   try { workspace.annotations = { ...initial, ...JSON.parse(await fsp.readFile(workspace.annotationsFile, 'utf8')) }; } catch { workspace.annotations = initial; }
   let seed = null;
-  const source = id === projectId && process.env.DASHBOARD_SEED_FILE || path.join(__dirname, '..', 'outputs', 'optimizely-active-20261109', `api-data-${id}.json`);
-  try { const raw = JSON.parse(await fsp.readFile(source, 'utf8')); if (String(raw.project_id) === id) seed = summarize(raw); } catch {}
+  const source = id === projectId ? process.env.DASHBOARD_SEED_FILE : null;
+  if (source) {
+    try { const raw = JSON.parse(await fsp.readFile(source, 'utf8')); if (String(raw.project_id) === id) seed = summarize(raw); } catch {}
+  }
   await workspace.cache.initialize(seed);
   if (workspace.cache.snapshot?.projectId !== id || ![2, 3, 4, 5, 6, 7].includes(workspace.cache.snapshot?.schemaVersion)) workspace.cache.snapshot = seed;
 }

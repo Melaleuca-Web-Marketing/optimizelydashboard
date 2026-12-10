@@ -1,57 +1,76 @@
 # Server deployment
 
-Public URL: `https://usifhqtsagrqt01.melaleuca.net/campaign-monitor/`.
-PM2 process: `optimizely-dashboard`, running as `brand` on `127.0.0.1:17821`.
-Port 3002 is reserved by the existing Content QA proxy route and must not be reused.
+- URL: https://usifhqtsagrqt01.melaleuca.net/campaign-monitor/
+- PM2 process: `optimizely-dashboard` as `brand`, bound to `127.0.0.1:17821`.
+- Git checkout: `/home/brand/apps/optimizelydashboard`.
+- Release worktrees: `/home/brand/optimizelydashboard-releases`.
+- Shared config and runtime state: `/home/brand/optimizelydashboard-shared/.env` and `data/`.
 
-## First deployment
+There is no database migration, npm install, or build. The host needs Node 22.19+, Git, Python 3.8+, PM2 and flock. Deploy code as brand; sudo is only for separate Nginx administration.
 
-Run in the existing SSH session as `brand`:
+## One-time migration of the running checkout
+
+Do this in a short maintenance window, with only the dashboard PM2 process stopped. First verify that its PM2 working directory is `/home/brand/apps/optimizelydashboard`. If the shared destination already exists or either source path is already a symlink, stop and review rather than overwriting it.
+
+1. Create the shared directory with mode 700. With the dashboard stopped, back up its ignored `.env` and `data/` privately outside the checkout, then copy them into the shared directory. Set the shared `.env` to mode 600. If the old data directory does not exist, create an empty writable shared `data/`. Never print the token. Saved annotations are not recoverable from Optimizely; keep a separate backup.
+2. Move the original ignored paths to private, uniquely named backup paths and make `.env` and `data` symlinks in the old checkout to the new shared paths. This keeps the old build usable for rollback. If `.env` declares a seed export, use an absolute path. The new release no longer loads anything from the parent directory.
+3. Restart only `optimizely-dashboard` from its existing checkout and confirm HTTPS before preparing a release. Do not move the server checkout.
+
+## Prepare and activate
+
+Once the deployment code is on main, fetch and choose an approved commit. You can run its release script without pulling into the live checkout:
 
 ```bash
 cd /home/brand/apps/optimizelydashboard
-git pull --ff-only
-cp -n .env.example .env
-chmod 600 .env
-vi .env
+git fetch origin main
+git log -1 --oneline origin/main
+revision=REPLACE_WITH_APPROVED_SHA
+tools_dir=$(mktemp -d /home/brand/optimizely-deploy.XXXXXXXX)
+git show "${revision}:scripts/deploy-release.sh" > "$tools_dir/deploy-release.sh"
+bash "$tools_dir/deploy-release.sh" prepare "$revision"
 ```
 
-Add `OPTIMIZELY_TOKEN=...` to `.env` privately; do not paste its value into chat or terminal output. PM2 supplies port 17821 and the exact HTTPS public origin from `ecosystem.config.cjs`. The `.env` port is only used when starting `node server.js` directly; do not use it to change the deployed port without updating PM2 and Nginx together.
-
-Then run:
+Preparation creates a detached release, runs tests, and links to the shared paths. It does not restart PM2. In the same SSH session, use the path it printed:
 
 ```bash
-bash scripts/deploy.sh
+bash "$tools_dir/deploy-release.sh" activate /path/to/prepared-release --apply
 ```
 
-There are no npm dependencies or build step. Node 22.19+, Python 3.8+, PM2, curl, and sudo access to Nginx are required. The script runs tests, checks the existing Nginx configuration, starts/reloads only the named PM2 process, verifies every configured project data endpoint, installs the proxy route, validates Nginx, reloads Nginx, and saves the PM2 process list. A sync failure stops deployment before changing Nginx. Existing PM2 apps are not restarted. Verify the host's PM2 boot service separately if restart-on-reboot has not been configured.
+Activation briefly restarts only the dashboard. It checks loopback and HTTPS and waits for all campaign projects to have a recent snapshot with no reported sync error. A fresh existing snapshot can satisfy that check. If startup, HTTPS or sync fails, it attempts to restore the previous build and reports whether it could verify the restore. There is no routine Nginx reload or automatic PM2 save.
 
-## Shared Nginx configuration
-
-The current CMS Smartling deploy script replaces `/etc/nginx/conf.d/newrequestform.conf` from its repository source. A separate top-level server block for this same hostname would conflict with that shared server. Instead, the dashboard installer maintains its own location snippet at `/etc/nginx/snippets/optimizelydashboard.locations.conf` and adds one include inside the existing HTTPS server in BOTH:
-
-- `/etc/nginx/conf.d/newrequestform.conf`
-- `/home/brand/apps/cms-smartling/cms-smartling-connector/scripts/newrequestform.conf`
-
-The source-file include must also be committed to the CMS repository through its normal workflow, so a future checkout or reset does not remove it. Other application locations are preserved. The installer expects the inspected server layout and stops for manual review if it differs, or a campaign-monitor route already exists. Backups are retained under `/var/backups/optimizelydashboard/`. If validation or reload fails, previous files are restored and the old configuration is reloaded.
-
-To inspect the installation plan without changing files:
+For a manual rollback:
 
 ```bash
-sudo python3 scripts/install-nginx.py
+bash "$tools_dir/deploy-release.sh" rollback /path/to/previous-release --apply
 ```
 
-Nginx redirects the bare `/campaign-monitor` URL to `/campaign-monitor/`, strips that prefix when forwarding, and sets the upstream Host to `127.0.0.1:17821`. Static files and browser API requests are relative, so they resolve under the prefix. The app still binds to loopback and rejects other upstream Host headers. Refresh/edit requests accept only the configured public HTTPS origin or the matching localhost origin. Forwarded headers do not determine the allowed origin. Access follows the shared host's existing server-level controls; the app does not add a separate login.
+Rollback validates that the app serves again even if Optimizely is unavailable. Releases share on-disk state; keep a tested backup and review compatibility before activating any future release that changes annotation format.
 
-## Verification and updates
+## Verify, persist, and monitor
 
-After deployment, check:
+Check the HTTPS dashboard in a browser, including the US/CA, MX, and EU projects, annotations, and exports. Confirm systemd boot restoration and review the whole PM2 list before saving it (the dump includes **all** apps managed as brand):
 
 ```bash
-curl --fail --silent --show-error https://usifhqtsagrqt01.melaleuca.net/campaign-monitor/api/projects
-pm2 status optimizely-dashboard
+systemctl is-enabled pm2-brand
+systemctl is-active pm2-brand
+pm2 list
+# Only after both systemctl checks pass and the full list is correct:
+pm2 save
 ```
 
-Open the public URL and verify US/CA, MX and EU, Campaigns/Analytics selection after refresh, static styling, Sync now, and exports. Use normal corporate CA trust if curl or Node reports a certificate trust failure; do not disable certificate verification.
+If the service is failed, check `journalctl -u pm2-brand -b`. An online process in PM2 is not proof that systemd boot restoration works.
 
-For updates, run `git pull --ff-only` and `bash scripts/deploy.sh`. Tokens, snapshots, and saved fallback edits remain in ignored local files. Back up `data/` separately if local edits must be recoverable.
+Run these separately from a monitor on the corporate network and alert on repeated nonzero exits. The first check detects app/proxy failures; the second detects failed or stale Optimizely sync even when cached data is still served:
+
+```bash
+node scripts/check-health.js http https://usifhqtsagrqt01.melaleuca.net/campaign-monitor/
+node scripts/check-health.js sync https://usifhqtsagrqt01.melaleuca.net/campaign-monitor/
+```
+
+The sync alert tolerates five minutes beyond the configured cache lifetime. Configure normal corporate CA trust for Node (for example, point `NODE_EXTRA_CA_CERTS` to the trusted PEM bundle if needed); do not disable certificate verification.
+
+## Nginx (only when the route changes)
+
+The HTTPS virtual host owns the include of `/etc/nginx/snippets/optimizelydashboard.locations.conf`. Code deployment never changes that host config or the CMS Smartling checkout. The snippet redirects the bare path to the trailing-slash URL and strips the prefix for the loopback upstream.
+
+From an approved checkout, an administrator can run `sudo python3 scripts/install-nginx.py` to check the installation, or pass `--apply` to change **only the snippet**. The helper refuses to add a missing include; manage the shared host configuration separately. It backs up any changed snippet and restores it if Nginx validation or reload fails.

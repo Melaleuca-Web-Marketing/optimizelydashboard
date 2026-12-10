@@ -12,7 +12,7 @@ node server.js
 
 Open http://127.0.0.1:4243. Node.js 22.19+ is required (24 LTS works). There are no package dependencies to install. The existing OptAPI server can continue running independently on its own port. On Windows, the process adds the system trusted certificate store to Node's defaults, so corporate certificates work while TLS verification remains enabled. This affects only this process.
 
-For independent use, copy `.env.example` to `.env` and set `OPTIMIZELY_TOKEN`. Existing installations can continue using the parent OptAPI `.env` as a fallback. Process environment settings take priority, followed by the dashboard `.env`, then the parent `.env`. The dashboard defaults to the US/CA project used by the tracker, `5443948697616384`, regardless of the operations app's currently selected project. Override it with `DASHBOARD_PROJECT_ID`. The API token never goes to the browser, snapshot cache, or exported CSV.
+Copy `.env.example` to this checkout's `.env` and set `OPTIMIZELY_TOKEN` privately. Process environment settings take priority. The dashboard no longer reads the parent OptAPI `.env` or output files. The dashboard defaults to the US/CA project used by the tracker, `5443948697616384`; override it with `DASHBOARD_PROJECT_ID`. The API token never goes to the browser, snapshot cache, or exported CSV. See [server deployment](deploy/README.md) for release and rollback procedures.
 
 Optional environment settings:
 
@@ -21,7 +21,7 @@ Optional environment settings:
 | `DASHBOARD_PORT` | `4243` | Local dashboard port |
 | `DASHBOARD_CACHE_MINUTES` | `15` | Shared snapshot lifetime; minimum 1 minute |
 | `DASHBOARD_PROJECT_ID` | `5443948697616384` | Optimizely project |
-| `DASHBOARD_SEED_FILE` | Existing Nov 9 US/CA extract | Optional initial snapshot when no cache exists |
+| `DASHBOARD_SEED_FILE` | None | Optional absolute path to an initial snapshot for the default project when no cache exists |
 
 ## What updates automatically
 
@@ -39,7 +39,7 @@ Production / UAT flags come from positive URL rules; excluded production URLs do
 - Each full sync paginates campaigns, experiments, saved pages and audiences. API calls are spaced by 500 ms; request totals appear in the snapshot. No per-row detail calls.
 - Concurrent refreshes share the same in-flight operation. Manual refresh has a 60-second cooldown. HTTP 429 honors `Retry-After`; repeated failures back off exponentially from 1 minute to 15 minutes.
 - A failed refresh preserves the last good snapshot, shows a visible warning and retries. A failed/partial batch cannot replace a complete snapshot.
-- First launch can display the existing Nov 9 extract immediately, clearly marked stale, while live sync runs.
+- First launch can display an explicitly configured seed export while live sync runs.
 
 ## Descriptive names and User Stories
 
@@ -107,4 +107,4 @@ API reference: https://docs.optimizely.com/web-experimentation/api/list-experime
 
 ## Version control
 
-This directory is a separate Git repository from the OptAPI operations tool. Run Git commands from this folder. The parent operations repository ignores `/campaign-dashboard/`. Credentials (`.env`), runtime snapshots, local annotation edits (`data/`), dependencies, and logs are excluded. `metadata.json` contains the curated US/CA tracker fallback metadata and is intentionally versioned. No cached Optimizely API responses are versioned.
+This is a separate Git repository from the OptAPI operations tool. It can live in its own folder. Credentials (`.env`), runtime snapshots, local annotation edits (`data/`), dependencies, and logs are excluded. `metadata.json` contains the curated US/CA tracker fallback metadata and is intentionally versioned. No cached Optimizely API responses are versioned.
